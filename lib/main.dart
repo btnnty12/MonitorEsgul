@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:permission_handler/permission_handler.dart';
 import 'package:sqflite/sqflite.dart';
+import 'chatbot_screen.dart';
 
 const campusLocations = <String>[
   'Belakang masjid',
@@ -330,20 +331,31 @@ class _HomePageState extends State<HomePage> {
       _surveyPage(),
       _historyPage(),
       _recommendationPage(),
+      const ChatbotScreen(isEmbedded: true),
     ];
     return Scaffold(
       appBar: AppBar(
-        title: const Row(children: [
-          Icon(Icons.wifi_tethering_rounded),
-          SizedBox(width: 10),
-          Text('NetMonitor'),
+        title: Row(children: [
+          Icon(
+            _tab == 3 ? Icons.support_agent_rounded : Icons.wifi_tethering_rounded,
+            color: const Color(0xFF1769AA),
+          ),
+          const SizedBox(width: 10),
+          Text(_tab == 3 ? 'Tanya Kami' : 'NetMonitor'),
         ]),
         actions: [
-          IconButton(
-            tooltip: 'Perbarui informasi WiFi',
-            onPressed: _refreshWifi,
-            icon: const Icon(Icons.refresh),
-          ),
+          if (_tab != 3) ...[
+            IconButton(
+              tooltip: 'Tanya Kami',
+              onPressed: () => setState(() => _tab = 3),
+              icon: const Icon(Icons.support_agent_outlined),
+            ),
+            IconButton(
+              tooltip: 'Perbarui informasi WiFi',
+              onPressed: _refreshWifi,
+              icon: const Icon(Icons.refresh),
+            ),
+          ],
         ],
       ),
       body: SafeArea(child: pages[_tab]),
@@ -354,6 +366,11 @@ class _HomePageState extends State<HomePage> {
           NavigationDestination(icon: Icon(Icons.radar), label: 'Survei'),
           NavigationDestination(icon: Icon(Icons.history), label: 'Riwayat'),
           NavigationDestination(icon: Icon(Icons.emoji_events_outlined), label: 'Rekomendasi'),
+          NavigationDestination(
+            icon: Icon(Icons.support_agent_outlined),
+            selectedIcon: Icon(Icons.support_agent_rounded),
+            label: 'Tanya Kami',
+          ),
         ],
       ),
     );
@@ -522,6 +539,25 @@ class _HomePageState extends State<HomePage> {
         Text('Rekomendasi lokasi', style: Theme.of(context).textTheme.headlineSmall),
         const SizedBox(height: 8),
         const Text('Peringkat dihitung dari hasil yang tersimpan dan lengkap. Ini skor heuristik untuk perbandingan awal, bukan jaminan kualitas Zoom. Kumpulkan beberapa sampel per lokasi.'),
+        const SizedBox(height: 12),
+        Card(
+          color: const Color(0xFFE8F1FA),
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: Color(0xFFB8D5ED)),
+          ),
+          child: ListTile(
+            leading: const CircleAvatar(
+              backgroundColor: Color(0xFF1769AA),
+              child: Icon(Icons.support_agent_rounded, color: Colors.white, size: 20),
+            ),
+            title: const Text('Tanya Kami', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
+            subtitle: const Text('Konsultasikan rekomendasi lokasi Zoom dan kualitas WiFi dengan asisten kami.', style: TextStyle(fontSize: 11.5)),
+            trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14),
+            onTap: () => setState(() => _tab = 3),
+          ),
+        ),
         const SizedBox(height: 12),
         if (scores.isEmpty)
           const Card(child: Padding(
