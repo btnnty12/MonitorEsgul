@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:permission_handler/permission_handler.dart';
 import 'package:sqflite/sqflite.dart';
 import 'heatmap_page.dart';
+import 'zoom_mode_page.dart';
 
 const campusLocations = <String>[
   'Belakang masjid',
@@ -351,6 +352,7 @@ class _HomePageState extends State<HomePage> {
       _historyPage(),
       _recommendationPage(),
       HeatmapView(records: _history, onSeedSampleData: _seedSampleData),
+      ZoomModeView(onSaved: _loadHistory),
     ];
     return Scaffold(
       appBar: AppBar(
@@ -379,6 +381,7 @@ class _HomePageState extends State<HomePage> {
           NavigationDestination(icon: Icon(Icons.history), label: 'Riwayat'),
           NavigationDestination(icon: Icon(Icons.emoji_events_outlined), label: 'Rekomendasi'),
           NavigationDestination(icon: Icon(Icons.map_outlined), label: 'Peta'),
+          NavigationDestination(icon: Icon(Icons.video_call_outlined), label: 'Siap Zoom'),
         ],
       ),
     );
