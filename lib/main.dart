@@ -8,6 +8,7 @@ import 'package:sqflite/sqflite.dart';
 import 'chatbot_screen.dart';
 import 'network_probe.dart';
 import 'heatmap_page.dart';
+import 'zoom_mode_page.dart';
 
 const campusLocations = <String>[
   'Belakang masjid',
@@ -489,6 +490,7 @@ class _HomePageState extends State<HomePage> {
         onNavigateTab: _navigateFromChatbot,
       ),
       HeatmapView(records: _history, onSeedSampleData: _seedSampleData),
+      ZoomModeView(onSaved: _loadHistory),
     ];
     return Scaffold(
       appBar: AppBar(
@@ -537,6 +539,7 @@ class _HomePageState extends State<HomePage> {
             label: 'Tanya Kami',
           ),
           NavigationDestination(icon: Icon(Icons.map_outlined), label: 'Peta'),
+          NavigationDestination(icon: Icon(Icons.video_call_outlined), label: 'Siap Zoom'),
         ],
       ),
     );
