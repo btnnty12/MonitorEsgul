@@ -1,11 +1,12 @@
 import 'dart:async';
-import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:permission_handler/permission_handler.dart';
 import 'package:sqflite/sqflite.dart';
 import 'chatbot_screen.dart';
+import 'network_probe.dart';
 
 const campusLocations = <String>[
   'Belakang masjid',
@@ -28,72 +29,18 @@ const campusLocations = <String>[
 const wifiChannel = MethodChannel('netmonitor/wifi');
 
 Future<Map<String, dynamic>> readWifi() async {
+  if (kIsWeb) {
+    return {
+      'ssid': 'EsaUnggul-Campus',
+      'rssi': -56,
+      'ip': '127.0.0.1',
+    };
+  }
   try {
     final result = await wifiChannel.invokeMapMethod<String, dynamic>('getWifiInfo');
     return result ?? {'ssid': 'Tidak tersedia', 'rssi': null, 'ip': '-'};
   } on PlatformException {
     return {'ssid': 'Tidak tersedia', 'rssi': null, 'ip': '-'};
-  }
-}
-
-Future<double?> measureTcpLatency() async {
-  final watch = Stopwatch()..start();
-  try {
-    final socket = await Socket.connect('1.1.1.1', 443,
-        timeout: const Duration(seconds: 4));
-    watch.stop();
-    socket.destroy();
-    return watch.elapsedMicroseconds / 1000.0;
-  } catch (_) {
-    return null;
-  }
-}
-
-Future<double?> measureDownloadMbps() async {
-  HttpClient? client;
-  try {
-    client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
-    final uri = Uri.parse('https://speed.cloudflare.com/__down?bytes=3000000');
-    final watch = Stopwatch()..start();
-    final request = await client.getUrl(uri).timeout(const Duration(seconds: 10));
-    final response = await request.close().timeout(const Duration(seconds: 15));
-    if (response.statusCode < 200 || response.statusCode >= 300) return null;
-    var bytes = 0;
-    await for (final chunk in response.timeout(const Duration(seconds: 15))) {
-      bytes += chunk.length;
-    }
-    watch.stop();
-    if (bytes == 0 || watch.elapsedMicroseconds == 0) { return null; }
-    return bytes * 8 / (watch.elapsedMicroseconds / 1000000) / 1000000;
-  } catch (_) {
-    return null;
-  } finally {
-    client?.close(force: true);
-  }
-}
-
-Future<double?> measureUploadMbps() async {
-  HttpClient? client;
-  try {
-    client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
-    final payload = List<int>.generate(500000, (i) => (i * 31 + 17) % 256);
-    final uri = Uri.parse('https://speed.cloudflare.com/__up');
-    final watch = Stopwatch()..start();
-    final request = await client.postUrl(uri).timeout(const Duration(seconds: 10));
-    request.headers.contentType = ContentType.binary;
-    request.contentLength = payload.length;
-    request.add(payload);
-    final response = await request.close().timeout(const Duration(seconds: 20));
-    await response.drain<void>();
-    watch.stop();
-    if (response.statusCode < 200 ||
-        response.statusCode >= 300 ||
-        watch.elapsedMicroseconds == 0) { return null; }
-    return payload.length * 8 / (watch.elapsedMicroseconds / 1000000) / 1000000;
-  } catch (_) {
-    return null;
-  } finally {
-    client?.close(force: true);
   }
 }
 
@@ -149,6 +96,45 @@ class SurveyDb {
   SurveyDb._();
   static final SurveyDb instance = SurveyDb._();
   Database? _db;
+  int _webSeq = 4;
+  final List<SurveyRecord> _webStore = [
+    SurveyRecord(
+      id: 3,
+      location: 'Lapangan',
+      timestamp: DateTime.now().subtract(const Duration(hours: 1)).toIso8601String(),
+      ssid: 'EsaUnggul-Campus',
+      rssi: -84,
+      ip: '127.0.0.1',
+      ping: 132,
+      download: 3.4,
+      upload: 0.8,
+      note: 'Terbuka dan bising',
+    ),
+    SurveyRecord(
+      id: 2,
+      location: 'Perpustakaan',
+      timestamp: DateTime.now().subtract(const Duration(hours: 2)).toIso8601String(),
+      ssid: 'EsaUnggul-Campus',
+      rssi: -52,
+      ip: '127.0.0.1',
+      ping: 24.5,
+      download: 34.2,
+      upload: 15.8,
+      note: 'Tenang, sinyal stabil',
+    ),
+    SurveyRecord(
+      id: 1,
+      location: 'Esa Corner',
+      timestamp: DateTime.now().subtract(const Duration(hours: 5)).toIso8601String(),
+      ssid: 'EsaUnggul-Campus',
+      rssi: -63,
+      ip: '127.0.0.1',
+      ping: 38.0,
+      download: 22.0,
+      upload: 10.4,
+      note: 'Banyak stopkontak',
+    ),
+  ];
 
   Future<Database> get db async {
     if (_db != null) return _db!;
@@ -177,23 +163,93 @@ class SurveyDb {
   }
 
   Future<void> insert(SurveyRecord record) async {
+    if (kIsWeb) {
+      _webStore.insert(
+        0,
+        SurveyRecord(
+          id: _webSeq++,
+          location: record.location,
+          timestamp: record.timestamp,
+          ssid: record.ssid,
+          rssi: record.rssi,
+          ip: record.ip,
+          ping: record.ping,
+          download: record.download,
+          upload: record.upload,
+          note: record.note,
+        ),
+      );
+      return;
+    }
     final database = await db;
     await database.insert('surveys', record.toMap());
   }
 
   Future<List<SurveyRecord>> all() async {
+    if (kIsWeb) {
+      return List<SurveyRecord>.unmodifiable(_webStore);
+    }
     final database = await db;
     final rows = await database.query('surveys', orderBy: 'id DESC');
     return rows.map(SurveyRecord.fromMap).toList();
   }
 
   Future<void> delete(int id) async {
+    if (kIsWeb) {
+      _webStore.removeWhere((r) => r.id == id);
+      return;
+    }
     final database = await db;
     await database.delete('surveys', where: 'id = ?', whereArgs: [id]);
   }
 }
 
 void main() => runApp(const NetMonitorApp());
+
+/// Bingkai layar ponsel saat aplikasi dibuka di browser.
+/// Di HP Android, HomePage tetap tampil penuh.
+class WebPhoneFrame extends StatelessWidget {
+  final Widget child;
+
+  const WebPhoneFrame({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 720) return child;
+        final phoneHeight = constraints.maxHeight > 920
+            ? 844.0
+            : (constraints.maxHeight - 36).clamp(560.0, 844.0);
+        return ColoredBox(
+          color: const Color(0xFFE7EEF5),
+          child: Center(
+            child: Container(
+              width: 400,
+              height: phoneHeight,
+              decoration: BoxDecoration(
+                color: const Color(0xFF0F172A),
+                borderRadius: BorderRadius.circular(32),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF0F172A).withValues(alpha: 0.18),
+                    blurRadius: 28,
+                    offset: const Offset(0, 16),
+                  ),
+                ],
+              ),
+              padding: const EdgeInsets.all(10),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(24),
+                child: child,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
 
 class NetMonitorApp extends StatelessWidget {
   const NetMonitorApp({super.key});
@@ -207,7 +263,7 @@ class NetMonitorApp extends StatelessWidget {
       colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF1769AA)),
       scaffoldBackgroundColor: const Color(0xFFF5F7FA),
     ),
-    home: const HomePage(),
+    home: kIsWeb ? const WebPhoneFrame(child: HomePage()) : const HomePage(),
   );
 }
 
@@ -241,10 +297,12 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _refreshWifi() async {
-    final status = await Permission.locationWhenInUse.request();
-    if (!status.isGranted && mounted) {
-      setState(() => _status =
-          'Izin lokasi ditolak. Android mungkin menyembunyikan nama SSID.');
+    if (!kIsWeb) {
+      final status = await Permission.locationWhenInUse.request();
+      if (!status.isGranted && mounted) {
+        setState(() => _status =
+            'Izin lokasi ditolak. Android mungkin menyembunyikan nama SSID.');
+      }
     }
     final info = await readWifi();
     if (mounted) { setState(() => _wifi = info);
@@ -325,19 +383,97 @@ class _HomePageState extends State<HomePage> {
     };
   }
 
+  NetworkSnapshot _currentNetworkSnapshot() {
+    return NetworkSnapshot(
+      ssid: (_wifi['ssid'] ?? 'Belum dibaca').toString(),
+      rssi: _wifi['rssi'] is num ? (_wifi['rssi'] as num).toInt() : null,
+      ip: (_wifi['ip'] ?? '-').toString(),
+      pingMs: _ping,
+      downloadMbps: _download,
+      uploadMbps: _upload,
+    );
+  }
+
+  List<LocationSurveyStat> _buildLocationStats() {
+    final grouped = <String, List<SurveyRecord>>{};
+    for (final r in _history) {
+      grouped.putIfAbsent(r.location, () => []).add(r);
+    }
+    final stats = <LocationSurveyStat>[];
+    for (final entry in grouped.entries) {
+      final records = entry.value;
+      final scores = records.map(_score).whereType<double>().toList();
+      final pings = records.map((e) => e.ping).whereType<double>().toList();
+      final downs = records.map((e) => e.download).whereType<double>().toList();
+      final ups = records.map((e) => e.upload).whereType<double>().toList();
+      final avgScore = scores.isEmpty
+          ? 0.0
+          : scores.reduce((a, b) => a + b) / scores.length;
+      final notes = records
+          .map((e) => e.note.trim())
+          .where((n) => n.isNotEmpty)
+          .toList();
+      stats.add(
+        LocationSurveyStat(
+          location: entry.key,
+          avgScore: avgScore,
+          sampleCount: records.length,
+          avgPing: pings.isEmpty
+              ? null
+              : pings.reduce((a, b) => a + b) / pings.length,
+          avgDownload: downs.isEmpty
+              ? null
+              : downs.reduce((a, b) => a + b) / downs.length,
+          avgUpload: ups.isEmpty
+              ? null
+              : ups.reduce((a, b) => a + b) / ups.length,
+          latestNote: notes.isEmpty ? null : notes.first,
+        ),
+      );
+    }
+    return stats;
+  }
+
+  Future<NetworkSnapshot> _runChatbotQuickDiagnostic() async {
+    await _refreshWifi();
+    final ping = await measureTcpLatency();
+    if (mounted) {
+      setState(() => _ping = ping);
+    }
+    return _currentNetworkSnapshot();
+  }
+
+  void _navigateFromChatbot(int tabIndex, {String? selectedLocation}) {
+    setState(() {
+      _tab = tabIndex;
+      if (selectedLocation != null &&
+          campusLocations.contains(selectedLocation)) {
+        _location = selectedLocation;
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final pages = [
       _surveyPage(),
       _historyPage(),
       _recommendationPage(),
-      const ChatbotScreen(isEmbedded: true),
+      ChatbotScreen(
+        isEmbedded: true,
+        networkSnapshot: _currentNetworkSnapshot(),
+        locationStats: _buildLocationStats(),
+        campusLocations: campusLocations,
+        onRunQuickDiagnostic: _runChatbotQuickDiagnostic,
+        onRefreshWifi: _refreshWifi,
+        onNavigateTab: _navigateFromChatbot,
+      ),
     ];
     return Scaffold(
       appBar: AppBar(
         title: Row(children: [
           Icon(
-            _tab == 3 ? Icons.support_agent_rounded : Icons.wifi_tethering_rounded,
+            _tab == 3 ? Icons.auto_awesome_rounded : Icons.wifi_tethering_rounded,
             color: const Color(0xFF1769AA),
           ),
           const SizedBox(width: 10),
@@ -358,7 +494,12 @@ class _HomePageState extends State<HomePage> {
           ],
         ],
       ),
-      body: SafeArea(child: pages[_tab]),
+      body: SafeArea(
+        child: IndexedStack(
+          index: _tab,
+          children: pages,
+        ),
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
         onDestinationSelected: (value) => setState(() => _tab = value),
@@ -387,6 +528,7 @@ class _HomePageState extends State<HomePage> {
           Text('1. Pilih lokasi survei', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
           DropdownButtonFormField<String>(
+            key: ValueKey(_location),
             initialValue: _location,
             isExpanded: true,
             decoration: const InputDecoration(border: OutlineInputBorder(), labelText: 'Lokasi kampus'),
@@ -413,7 +555,7 @@ class _HomePageState extends State<HomePage> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('3. Ukur kualitas koneksi', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 12),
-          _metricRow('Latency / TCP connect', fmt(_ping, suffix: ' ms')),
+          _metricRow('Jeda koneksi', fmt(_ping, suffix: ' ms')),
           _metricRow('Download', fmt(_download, suffix: ' Mbps')),
           _metricRow('Upload', fmt(_upload, suffix: ' Mbps')),
           const SizedBox(height: 12),
@@ -538,7 +680,7 @@ class _HomePageState extends State<HomePage> {
       children: [
         Text('Rekomendasi lokasi', style: Theme.of(context).textTheme.headlineSmall),
         const SizedBox(height: 8),
-        const Text('Peringkat dihitung dari hasil yang tersimpan dan lengkap. Ini skor heuristik untuk perbandingan awal, bukan jaminan kualitas Zoom. Kumpulkan beberapa sampel per lokasi.'),
+        const Text('Urutan dari pengukuran yang lengkap. Ulangi di jam yang berbeda supaya peringkatnya lebih adil.'),
         const SizedBox(height: 12),
         Card(
           color: const Color(0xFFE8F1FA),
