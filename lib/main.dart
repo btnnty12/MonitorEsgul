@@ -7,6 +7,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:sqflite/sqflite.dart';
 import 'chatbot_screen.dart';
 import 'network_probe.dart';
+import 'heatmap_page.dart';
 
 const campusLocations = <String>[
   'Belakang masjid',
@@ -90,6 +91,15 @@ class SurveyRecord {
     upload: (map['upload'] as num?)?.toDouble(),
     note: map['note'] as String? ?? '',
   );
+}
+
+// Skor heuristik untuk membantu perbandingan, bukan sertifikasi kualitas Zoom.
+double? surveyScore(SurveyRecord r) {
+  if (r.ping == null || r.download == null || r.upload == null) return null;
+  final pingScore = (100 - (r.ping! / 2)).clamp(0, 100).toDouble();
+  final downScore = (r.download! * 2).clamp(0, 100).toDouble();
+  final upScore = (r.upload! * 5).clamp(0, 100).toDouble();
+  return pingScore * .35 + downScore * .30 + upScore * .35;
 }
 
 class SurveyDb {
@@ -362,19 +372,10 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  double? _score(SurveyRecord r) {
-    if (r.ping == null || r.download == null || r.upload == null) return null;
-    // Skor heuristik untuk membantu perbandingan, bukan sertifikasi kualitas Zoom.
-    final pingScore = (100 - (r.ping! / 2)).clamp(0, 100).toDouble();
-    final downScore = (r.download! * 2).clamp(0, 100).toDouble();
-    final upScore = (r.upload! * 5).clamp(0, 100).toDouble();
-    return pingScore * .35 + downScore * .30 + upScore * .35;
-  }
-
   Map<String, double> _locationScores() {
     final buckets = <String, List<double>>{};
     for (final record in _history) {
-      final score = _score(record);
+      final score = surveyScore(record);
       if (score != null) buckets.putIfAbsent(record.location, () => []).add(score);
     }
     return {
@@ -402,7 +403,7 @@ class _HomePageState extends State<HomePage> {
     final stats = <LocationSurveyStat>[];
     for (final entry in grouped.entries) {
       final records = entry.value;
-      final scores = records.map(_score).whereType<double>().toList();
+      final scores = records.map(surveyScore).whereType<double>().toList();
       final pings = records.map((e) => e.ping).whereType<double>().toList();
       final downs = records.map((e) => e.download).whereType<double>().toList();
       final ups = records.map((e) => e.upload).whereType<double>().toList();
@@ -453,6 +454,25 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
+  Future<void> _seedSampleData() async {
+    // Data contoh hanya untuk mode debug, agar warna peta bisa dicek tanpa survei lapangan.
+    for (var i = 0; i < campusLocations.length; i++) {
+      final quality = i % 3; // 0 baik, 1 cukup, 2 buruk
+      await SurveyDb.instance.insert(SurveyRecord(
+        location: campusLocations[i],
+        timestamp: DateTime.now().toIso8601String(),
+        ssid: 'DATA CONTOH',
+        rssi: [-50, -67, -82][quality],
+        ip: '-',
+        ping: [20.0, 50.0, 160.0][quality],
+        download: [40.0, 20.0, 3.0][quality],
+        upload: [15.0, 8.0, 1.0][quality],
+        note: 'DATA CONTOH',
+      ));
+    }
+    await _loadHistory();
+  }
+
   @override
   Widget build(BuildContext context) {
     final pages = [
@@ -468,6 +488,7 @@ class _HomePageState extends State<HomePage> {
         onRefreshWifi: _refreshWifi,
         onNavigateTab: _navigateFromChatbot,
       ),
+      HeatmapView(records: _history, onSeedSampleData: _seedSampleData),
     ];
     return Scaffold(
       appBar: AppBar(
@@ -502,7 +523,10 @@ class _HomePageState extends State<HomePage> {
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
-        onDestinationSelected: (value) => setState(() => _tab = value),
+        onDestinationSelected: (value) {
+          if (value == 4) _loadHistory();
+          setState(() => _tab = value);
+        },
         destinations: const [
           NavigationDestination(icon: Icon(Icons.radar), label: 'Survei'),
           NavigationDestination(icon: Icon(Icons.history), label: 'Riwayat'),
@@ -512,6 +536,7 @@ class _HomePageState extends State<HomePage> {
             selectedIcon: Icon(Icons.support_agent_rounded),
             label: 'Tanya Kami',
           ),
+          NavigationDestination(icon: Icon(Icons.map_outlined), label: 'Peta'),
         ],
       ),
     );
