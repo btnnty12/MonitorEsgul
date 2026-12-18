@@ -285,6 +285,7 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   int _tab = 0;
+  int _navigationIndex = 0;
   String _location = campusLocations.first;
   Map<String, dynamic> _wifi = {'ssid': 'Belum dibaca', 'rssi': null, 'ip': '-'};
   double? _ping, _download, _upload;
@@ -368,7 +369,10 @@ class _HomePageState extends State<HomePage> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Hasil survei disimpan di HP.')),
       );
-      setState(() => _tab = 1);
+      setState(() {
+        _tab = 1;
+        _navigationIndex = 1;
+      });
     }
   }
 
@@ -447,6 +451,7 @@ class _HomePageState extends State<HomePage> {
   void _navigateFromChatbot(int tabIndex, {String? selectedLocation}) {
     setState(() {
       _tab = tabIndex;
+      _navigationIndex = tabIndex == 4 ? 3 : tabIndex;
       if (selectedLocation != null &&
           campusLocations.contains(selectedLocation)) {
         _location = selectedLocation;
@@ -522,20 +527,18 @@ class _HomePageState extends State<HomePage> {
         ),
       ),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
+        selectedIndex: _navigationIndex,
         onDestinationSelected: (value) {
-          if (value == 4) _loadHistory();
-          setState(() => _tab = value);
+          if (value == 3) _loadHistory();
+          setState(() {
+            _navigationIndex = value;
+            _tab = value == 3 ? 4 : value;
+          });
         },
         destinations: const [
           NavigationDestination(icon: Icon(Icons.radar), label: 'Survei'),
           NavigationDestination(icon: Icon(Icons.history), label: 'Riwayat'),
           NavigationDestination(icon: Icon(Icons.emoji_events_outlined), label: 'Rekomendasi'),
-          NavigationDestination(
-            icon: Icon(Icons.support_agent_outlined),
-            selectedIcon: Icon(Icons.support_agent_rounded),
-            label: 'Tanya Kami',
-          ),
           NavigationDestination(icon: Icon(Icons.map_outlined), label: 'Peta'),
         ],
       ),
